@@ -1,21 +1,36 @@
-require("core.options") -- Load general options
-require("core.keymaps") -- Load general keymaps
-require("core.snippets") -- Custom code snippets
-require("core.theme") -- Custom themes and keymapping to change theme
+-- ~/.config/nvim/init.lua
+-- ============================================================
+--  KICKSTART MODERN IDE CONFIG
+--  Full mouse, gorgeous UI, Git/GitHub, live server,
+--  code runner for 10+ languages, project tree on the right
+-- ============================================================
 
--- Set up the Lazy plugin manager
+-- Bootstrap lazy.nvim
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not (vim.uv or vim.loop).fs_stat(lazypath) then
-	local lazyrepo = "https://github.com/folke/lazy.nvim.git"
-	local out = vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
-	if vim.v.shell_error ~= 0 then
-		error("Error cloning lazy.nvim:\n" .. out)
-	end
+if not vim.loop.fs_stat(lazypath) then
+	vim.fn.system({
+		"git",
+		"clone",
+		"--filter=blob:none",
+		"https://github.com/folke/lazy.nvim.git",
+		"--branch=stable",
+		lazypath,
+	})
 end
 vim.opt.rtp:prepend(lazypath)
 
--- Set up plugins
+-- Core settings
+require("config.options")
+require("config.keymaps")
+require("config.autocmds")
+
+-- Plugins (lazy will load everything from lua/plugins/)
 require("lazy").setup("plugins")
 
--- The line beneath this is called `modeline`. See `:help modeline`
--- vim: ts=2 sts=2 sw=2 et
+-- ═══════════════════════════════════════════════════════════
+--  Set up custom modules (code runner, live server)
+--  These run after lazy has loaded all plugins, so plenary
+--  and other dependencies are already available.
+-- ═══════════════════════════════════════════════════════════
+require("custom.code_runner").setup()
+require("custom.live_server").setup()

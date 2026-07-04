@@ -1,200 +1,290 @@
+-- lua/plugins/lsp.lua
+-- LSP, completion, snippets, debugging.
+-- Improvements:
+--   • Dynamic venv detection (works for ANY project, not just yt-api)
+--   • Pyright configured with Django/DRF stubs awareness
+--   • Ruff replaces most pyright type-checking for a snappier experience
+--   • djls correctly scoped so it never conflicts with pyright on .py files
+--   • DAP pythonPath also resolved dynamically per-project
+--   • Pyright restarts automatically when you change directory
+
+-- ─── helpers ────────────────────────────────────────────────────────────────
+
+local function find_python()
+  local cwd = vim.fn.getcwd()
+  local candidates = {
+    cwd .. "/.venv/bin/python",
+    cwd .. "/venv/bin/python",
+    cwd .. "/.env/bin/python",
+  }
+  for _, p in ipairs(candidates) do
+    if vim.fn.executable(p) == 1 then return p end
+  end
+  local poetry = vim.fn.trim(vim.fn.system("poetry env info -p 2>/dev/null"))
+  if poetry ~= "" and vim.fn.isdirectory(poetry) == 1 then
+    local pp = poetry .. "/bin/python"
+    if vim.fn.executable(pp) == 1 then return pp end
+  end
+  return vim.fn.exepath("python3") ~= "" and vim.fn.exepath("python3") or vim.fn.exepath("python") or "python3"
+end
+
+local function find_extra_paths()
+  local python = find_python()
+  local raw = vim.fn.trim(
+    vim.fn.system(python .. " -c \"import site; print('\\n'.join(site.getsitepackages()))\" 2>/dev/null")
+  )
+  if raw == "" then return {} end
+  local paths = {}
+  for line in raw:gmatch("[^\n]+") do
+    if vim.fn.isdirectory(line) == 1 then paths[#paths + 1] = line end
+  end
+  return paths
+end
+
+-- ─── shared on_attach ───────────────────────────────────────────────────────
+
+local function on_attach(_, bufnr)
+  local map = vim.keymap.set
+  local opts = function(desc) return { buffer = bufnr, desc = desc } end
+  map("n", "gd", vim.lsp.buf.definition, opts("Go to definition"))
+  map("n", "gD", vim.lsp.buf.declaration, opts("Go to declaration"))
+  map("n", "gr", vim.lsp.buf.references, opts("References"))
+  map("n", "gi", vim.lsp.buf.implementation, opts("Go to implementation"))
+  map("n", "K", vim.lsp.buf.hover, opts("Hover docs"))
+  map("n", "<leader>la", vim.lsp.buf.code_action, opts("Code action"))
+  map("n", "<leader>lr", vim.lsp.buf.rename, opts("Rename symbol"))
+  map("n", "<leader>lf", function() vim.lsp.buf.format({ async = true }) end, opts("Format buffer"))
+  map("n", "[d", vim.diagnostic.goto_prev, opts("Prev diagnostic"))
+  map("n", "]d", vim.diagnostic.goto_next, opts("Next diagnostic"))
+  map("n", "<leader>ld", vim.diagnostic.open_float, opts("Diagnostic float"))
+end
+
+-- ─── diagnostic UI ───────────────────────────────────────────────────────────
+
+vim.diagnostic.config({
+  virtual_text = { prefix = "●" },
+  signs = true,
+  underline = true,
+  update_in_insert = false,
+  severity_sort = true,
+  float = { border = "rounded", source = "always" },
+})
+
+-- ─── plugin specs ───────────────────────────────────────────────────────────
+
 return {
-  'neovim/nvim-lspconfig',
-  dependencies = {
-    -- Automatically install LSPs and related tools to stdpath for Neovim
-    { 'mason-org/mason.nvim', config = true }, -- NOTE: Must be loaded before dependants
-    -- mason-lspconfig:
-    -- - Bridges the gap between LSP config names (e.g. "lua_ls") and actual Mason package names (e.g. "lua-language-server").
-    -- - Used here only to allow specifying language servers by their LSP name (like "lua_ls") in `ensure_installed`.
-    -- - It does not auto-configure servers — we use vim.lsp.config() + vim.lsp.enable() explicitly for full control.
-    'mason-org/mason-lspconfig.nvim',
-    -- mason-tool-installer:
-    -- - Installs LSPs, linters, formatters, etc. by their Mason package name.
-    -- - We use it to ensure all desired tools are present.
-    -- - The `ensure_installed` list works with mason-lspconfig to resolve LSP names like "lua_ls".
-    'WhoIsSethDaniel/mason-tool-installer.nvim',
-
-    -- Useful status updates for LSP.
-    {
-      'j-hui/fidget.nvim',
-      opts = {
-        notification = {
-          window = {
-            winblend = 0, -- Background color opacity in the notification window
-          },
-        },
-      },
-    },
-
-    -- Allows extra capabilities provided by nvim-cmp
-    'hrsh7th/cmp-nvim-lsp',
+  -- Mason – installs LSP servers, formatters, linters
+  {
+    "williamboman/mason.nvim",
+    build = ":MasonUpdate",
+    config = true,
   },
-  config = function()
-    vim.api.nvim_create_autocmd('LspAttach', {
-      group = vim.api.nvim_create_augroup('kickstart-lsp-attach', { clear = true }),
-      callback = function(event)
-        -- Create a function that lets us more easily define mappings specific
-        -- for LSP related items. It sets the mode, buffer and description for us each time.
-        local map = function(keys, func, desc, mode)
-          mode = mode or 'n'
-          vim.keymap.set(mode, keys, func, { buffer = event.buf, desc = 'LSP: ' .. desc })
-        end
 
-        -- Jump to the definition of the word under your cursor.
-        --  This is where a variable was first declared, or where a function is defined, etc.
-        --  To jump back, press <C-t>.
-        map('gd', require('telescope.builtin').lsp_definitions, '[G]oto [D]efinition')
-
-        -- Find references for the word under your cursor.
-        map('gr', require('telescope.builtin').lsp_references, '[G]oto [R]eferences')
-
-        -- Jump to the implementation of the word under your cursor.
-        --  Useful when your language has ways of declaring types without an actual implementation.
-        map('gI', require('telescope.builtin').lsp_implementations, '[G]oto [I]mplementation')
-
-        -- Jump to the type of the word under your cursor.
-        --  Useful when you're not sure what type a variable is and you want to see
-        --  the definition of its *type*, not where it was *defined*.
-        map('<leader>D', require('telescope.builtin').lsp_type_definitions, 'Type [D]efinition')
-
-        -- Fuzzy find all the symbols in your current document.
-        --  Symbols are things like variables, functions, types, etc.
-        map('<leader>ds', require('telescope.builtin').lsp_document_symbols, '[D]ocument [S]ymbols')
-
-        -- Fuzzy find all the symbols in your current workspace.
-        --  Similar to document symbols, except searches over your entire project.
-        map('<leader>ws', require('telescope.builtin').lsp_dynamic_workspace_symbols, '[W]orkspace [S]ymbols')
-
-        -- Rename the variable under your cursor.
-        --  Most Language Servers support renaming across files, etc.
-        map('<leader>rn', vim.lsp.buf.rename, '[R]e[n]ame')
-
-        -- Execute a code action, usually your cursor needs to be on top of an error
-        -- or a suggestion from your LSP for this to activate.
-        map('<leader>ca', vim.lsp.buf.code_action, '[C]ode [A]ction', { 'n', 'x' })
-
-        -- WARN: This is not Goto Definition, this is Goto Declaration.
-        --  For example, in C this would take you to the header.
-        map('gD', vim.lsp.buf.declaration, '[G]oto [D]eclaration')
-
-        -- The following two autocommands are used to highlight references of the
-        -- word under your cursor when your cursor rests there for a little while.
-        --    See `:help CursorHold` for information about when this is executed
-        -- When you move your cursor, the highlights will be cleared (the second autocommand).
-        local client = vim.lsp.get_client_by_id(event.data.client_id)
-        if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_documentHighlight) then
-          local highlight_augroup = vim.api.nvim_create_augroup('kickstart-lsp-highlight', { clear = false })
-          vim.api.nvim_create_autocmd({ 'CursorHold', 'CursorHoldI' }, {
-            buffer = event.buf,
-            group = highlight_augroup,
-            callback = vim.lsp.buf.document_highlight,
-          })
-
-          vim.api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI' }, {
-            buffer = event.buf,
-            group = highlight_augroup,
-            callback = vim.lsp.buf.clear_references,
-          })
-
-          vim.api.nvim_create_autocmd('LspDetach', {
-            group = vim.api.nvim_create_augroup('kickstart-lsp-detach', { clear = true }),
-            callback = function(event2)
-              vim.lsp.buf.clear_references()
-              vim.api.nvim_clear_autocmds { group = 'kickstart-lsp-highlight', buffer = event2.buf }
-            end,
-          })
-        end
-
-        -- The following code creates a keymap to toggle inlay hints in your
-        -- code, if the language server you are using supports them
-        if client and client:supports_method(vim.lsp.protocol.Methods.textDocument_inlayHint) then
-          map('<leader>th', function()
-            vim.lsp.inlay_hint.enable(not vim.lsp.inlay_hint.is_enabled { bufnr = event.buf })
-          end, '[T]oggle Inlay [H]ints')
-        end
-      end,
-    })
-
-    -- LSP servers and clients are able to communicate to each other what features they support.
-    -- By default, Neovim doesn't support everything that is in the LSP specification.
-    -- When you add nvim-cmp, luasnip, etc. Neovim now has *more* capabilities.
-    -- So, we create new capabilities with nvim cmp, and then broadcast that to the servers.
-    local capabilities = vim.lsp.protocol.make_client_capabilities()
-    capabilities = vim.tbl_deep_extend('force', capabilities, require('cmp_nvim_lsp').default_capabilities())
-
-    -- Enable the following language servers
-    --
-    -- Add any additional override configuration in the following tables. Available keys are:
-    -- - cmd (table): Override the default command used to start the server
-    -- - filetypes (table): Override the default list of associated filetypes for the server
-    -- - capabilities (table): Override fields in capabilities. Can be used to disable certain LSP features.
-    -- - settings (table): Override the default settings passed when initializing the server.
-    local servers = {
-      ts_ls = {},
-      ruff = {},
-      pylsp = {
-        settings = {
-          pylsp = {
-            plugins = {
-              pyflakes = { enabled = false },
-              pycodestyle = { enabled = false },
-              autopep8 = { enabled = false },
-              yapf = { enabled = false },
-              mccabe = { enabled = false },
-              pylsp_mypy = { enabled = false },
-              pylsp_black = { enabled = false },
-              pylsp_isort = { enabled = false },
-            },
-          },
+  -- Mason-LSPconfig bridge (includes auto-reload of pyright on dir change)
+  {
+    "williamboman/mason-lspconfig.nvim",
+    dependencies = { "williamboman/mason.nvim", "neovim/nvim-lspconfig" },
+    lazy = false,
+    config = function()
+      require("mason-lspconfig").setup({
+        ensure_installed = {
+          "lua_ls", "pyright", "ruff", "clangd", "rust_analyzer",
+          "gopls", "jdtls", "ts_ls", "html", "cssls", "jsonls",
+          "yamlls", "bashls", "dockerls", "terraformls", "sqlls",
         },
-      },
-      html = { filetypes = { 'html', 'twig', 'hbs' } },
-      cssls = {},
-      tailwindcss = {},
-      dockerls = {},
-      sqlls = {},
-      terraformls = {},
-      jsonls = {},
-      yamlls = {},
-      lua_ls = {
-        settings = {
-          Lua = {
-            completion = {
-              callSnippet = 'Replace',
-            },
-            runtime = { version = 'LuaJIT' },
-            workspace = {
-              checkThirdParty = false,
-              library = vim.api.nvim_get_runtime_file('', true),
-            },
-            diagnostics = {
-              globals = { 'vim' },
-              disable = { 'missing-fields' },
-            },
-            format = {
-              enable = false,
-            },
-          },
+        automatic_installation = true,
+        handlers = {
+          function(server_name)
+            require("lspconfig")[server_name].setup({ on_attach = on_attach })
+          end,
+          pyright = function()
+            require("lspconfig").pyright.setup({
+              on_attach = on_attach,
+              before_init = function(_, config)
+                local python = find_python()
+                config.settings.python.pythonPath = python
+                config.settings.python.analysis.extraPaths = find_extra_paths()
+              end,
+              settings = {
+                python = {
+                  pythonPath = find_python(),
+                  analysis = {
+                    autoSearchPaths = true,
+                    useLibraryCodeForTypes = true,
+                    typeCheckingMode = "off",
+                    autoImportCompletions = true,
+                    diagnosticMode = "openFilesOnly",
+                    stubPath = vim.fn.getcwd() .. "/typings",
+                    extraPaths = find_extra_paths(),
+                    reportMissingModuleSource = "none",
+                    reportMissingTypeStubs = "none",
+                    reportGeneralTypeIssues = "none",
+                  },
+                },
+              },
+            })
+          end,
+          ruff = function()
+            require("lspconfig").ruff.setup({
+              on_attach = function(client, bufnr)
+                client.server_capabilities.hoverProvider = false
+                on_attach(client, bufnr)
+              end,
+              settings = {
+                lint = {
+                  select = { "E", "W", "F", "I", "DJ", "UP", "B", "C4" },
+                  ignore = { "E501" },
+                },
+              },
+            })
+          end,
+          djls = function()
+            require("lspconfig").djls.setup({
+              on_attach = on_attach,
+              filetypes = { "htmldjango" },
+            })
+          end,
+          html = function()
+            require("lspconfig").html.setup({
+              on_attach = on_attach,
+              filetypes = { "html" },
+            })
+          end,
+          lua_ls = function()
+            require("lspconfig").lua_ls.setup({
+              on_attach = on_attach,
+              settings = {
+                Lua = {
+                  runtime = { version = "LuaJIT" },
+                  workspace = {
+                    checkThirdParty = false,
+                    library = vim.api.nvim_get_runtime_file("", true),
+                  },
+                  diagnostics = { globals = { "vim" } },
+                  telemetry = { enable = false },
+                },
+              },
+            })
+          end,
         },
-      },
-    }
+      })
 
-    -- Ensure the servers and tools above are installed
-    local ensure_installed = vim.tbl_keys(servers or {})
-    vim.list_extend(ensure_installed, {
-      'stylua', -- Used to format Lua code
-    })
-    require('mason-tool-installer').setup { ensure_installed = ensure_installed }
+      -- Auto‑restart pyright when changing project directory
+      vim.api.nvim_create_autocmd("DirChanged", {
+        pattern = "*",
+        callback = function()
+          vim.schedule(function()
+            pcall(vim.cmd, "LspRestart pyright")
+          end)
+        end,
+      })
+    end,
+  },
 
-    for server, cfg in pairs(servers) do
-      -- For each LSP server (cfg), we merge:
-      -- 1. A fresh empty table (to avoid mutating capabilities globally)
-      -- 2. Your capabilities object with Neovim + cmp features
-      -- 3. Any server-specific cfg.capabilities if defined in `servers`
-      cfg.capabilities = vim.tbl_deep_extend('force', {}, capabilities, cfg.capabilities or {})
+  -- nvim-lspconfig (must be present for the handlers above)
+  { "neovim/nvim-lspconfig", lazy = false },
 
-      vim.lsp.config(server, cfg)
-      vim.lsp.enable(server)
-    end
-  end,
+  -- nvim-cmp
+  {
+    "hrsh7th/nvim-cmp",
+    dependencies = {
+      "hrsh7th/cmp-nvim-lsp",
+      "hrsh7th/cmp-buffer",
+      "hrsh7th/cmp-path",
+      "hrsh7th/cmp-cmdline",
+      "L3MON4D3/LuaSnip",
+      "saadparwaiz1/cmp_luasnip",
+    },
+    config = function()
+      local cmp = require("cmp")
+      local luasnip = require("luasnip")
+      cmp.setup({
+        snippet = { expand = function(args) luasnip.lsp_expand(args.body) end },
+        window = {
+          completion = cmp.config.window.bordered(),
+          documentation = cmp.config.window.bordered(),
+        },
+        mapping = cmp.mapping.preset.insert({
+          ["<C-b>"] = cmp.mapping.scroll_docs(-4),
+          ["<C-f>"] = cmp.mapping.scroll_docs(4),
+          ["<C-Space>"] = cmp.mapping.complete(),
+          ["<C-e>"] = cmp.mapping.abort(),
+          ["<CR>"] = cmp.mapping.confirm({ select = true }),
+          ["<Tab>"] = cmp.mapping(function(fallback)
+            if cmp.visible() then
+              cmp.select_next_item()
+            elseif luasnip.expand_or_jumpable() then
+              luasnip.expand_or_jump()
+            else
+              fallback()
+            end
+          end, { "i", "s" }),
+          ["<S-Tab>"] = cmp.mapping(function(fallback)
+            if cmp.visible() then
+              cmp.select_prev_item()
+            elseif luasnip.jumpable(-1) then
+              luasnip.jump(-1)
+            else
+              fallback()
+            end
+          end, { "i", "s" }),
+        }),
+        sources = cmp.config.sources({
+          { name = "nvim_lsp", priority = 1000 },
+          { name = "luasnip", priority = 750 },
+          { name = "buffer", priority = 500 },
+          { name = "path", priority = 250 },
+        }),
+      })
+      cmp.setup.cmdline(":", {
+        mapping = cmp.mapping.preset.cmdline(),
+        sources = cmp.config.sources({ { name = "cmdline" } }),
+      })
+    end,
+  },
+
+  -- LuaSnip
+  {
+    "L3MON4D3/LuaSnip",
+    config = function()
+      require("luasnip.loaders.from_vscode").lazy_load()
+      require("custom.snippets").load()
+    end,
+  },
+
+  -- nvim-dap
+  {
+    "mfussenegger/nvim-dap",
+    dependencies = {
+      "nvim-neotest/nvim-nio",
+      "rcarriga/nvim-dap-ui",
+      "mfussenegger/nvim-dap-python",
+    },
+    config = function()
+      local dap = require("dap")
+      require("dap-python").setup(find_python())
+      dap.configurations.python = {
+        { type = "python", request = "launch", name = "Launch file", program = "${file}", pythonPath = find_python },
+        { type = "python", request = "launch", name = "Django runserver", program = "${workspaceFolder}/manage.py",
+          args = { "runserver", "--noreload" }, pythonPath = find_python },
+        { type = "python", request = "launch", name = "FastAPI (uvicorn)", module = "uvicorn",
+          args = { "app.main:app", "--reload" }, pythonPath = find_python },
+        { type = "python", request = "launch", name = "Flask", module = "flask",
+          env = { FLASK_APP = "app.py" }, args = { "run", "--no-debugger", "--no-reload" }, pythonPath = find_python },
+      }
+      local dapui = require("dapui")
+      dapui.setup()
+      dap.listeners.after.event_initialized["dapui_config"] = function() dapui.open() end
+      dap.listeners.before.event_terminated["dapui_config"] = function() dapui.close() end
+      dap.listeners.before.event_exited["dapui_config"] = function() dapui.close() end
+      local m = vim.keymap.set
+      m("n", "<leader>db", dap.toggle_breakpoint, { desc = "Toggle breakpoint" })
+      m("n", "<leader>dc", dap.continue, { desc = "Continue / start" })
+      m("n", "<leader>do", dap.step_over, { desc = "Step over" })
+      m("n", "<leader>di", dap.step_into, { desc = "Step into" })
+      m("n", "<leader>dO", dap.step_out, { desc = "Step out" })
+      m("n", "<leader>dq", dap.terminate, { desc = "Stop debugger" })
+      m("n", "<leader>du", dapui.toggle, { desc = "Toggle DAP UI" })
+    end,
+  },
 }

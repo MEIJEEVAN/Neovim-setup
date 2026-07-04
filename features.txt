@@ -1,0 +1,500 @@
+================================================================================
+                    NEVIM IDE — COMPLETE USER MANUAL
+================================================================================
+
+Version: 2.0 (June 2026)
+Author: Meijeevan
+Description: A fully‑fledged, modern Neovim configuration that transforms the
+             editor into a powerful IDE with AI assistance, debugging, Git
+             integration, live previews, and a gorgeous UI.
+
+================================================================================
+ TABLE OF CONTENTS
+================================================================================
+
+ 1. Introduction
+ 2. Installation & Requirements
+ 3. Core Editor Settings
+ 4. User Interface & Themes
+ 5. Dashboard (Start Screen)
+ 6. Navigation & File Management
+ 7. LSP & Language Intelligence
+ 8. Autocompletion & Snippets
+ 9. Editing Enhancements
+10. Code Execution & Tools
+11. Git & GitHub Integration
+12. Debugging (DAP)
+13. AI‑Powered Coding (Codeium)
+14. Media & Preview (image.nvim)
+15. Project‑Wide Search & Replace (Spectre)
+16. Terminal Integration
+17. Keybindings Quick Reference
+18. Custom Commands
+19. Troubleshooting & Tips
+
+================================================================================
+ 1. INTRODUCTION
+================================================================================
+
+This Neovim configuration is built around lazy.nvim for plugin management and
+follows a modular structure. Every component (UI, LSP, Git, etc.) lives in its
+own file under lua/plugins/. The goal is to provide a seamless IDE experience
+without leaving the terminal.
+
+Key highlights:
+- Full mouse support with popup menus.
+- 20+ language servers auto‑installed and configured.
+- AI completion via Codeium (free).
+- In‑editor image rendering for Markdown/HTML.
+- Project‑wide find & replace with live preview.
+- Toggle between Fish and Bash terminals on demand.
+- Beautiful dashboard with a live clock.
+
+================================================================================
+ 2. INSTALLATION & REQUIREMENTS
+================================================================================
+
+System dependencies:
+- Neovim ≥ 0.9 (tested with 0.12.3)
+- Git, Node.js, Python3, C compiler (gcc/clang)
+- Nerd Font (recommended for icons)
+- npm package live‑server (for live web preview)
+- fzf binary (sudo apt install fzf / brew install fzf)
+- cmake (to build fzf native extension)
+- ImageMagick (sudo apt install imagemagick) – for image.nvim
+- A terminal that supports the Kitty graphics protocol for image.nvim
+  (Kitty, WezTerm, Konsole ≥22, Ghostty)
+
+Setup:
+1. Clone this repository into ~/.config/nvim/ (or your XDG config path).
+2. Start Neovim – lazy.nvim will install all plugins automatically.
+3. Wait for the installations to complete.
+4. Authenticate Codeium: run :Codeium Auth and follow the prompts.
+5. (Optional) Install LSP servers, formatters, linters via :Mason.
+
+================================================================================
+ 3. CORE EDITOR SETTINGS
+================================================================================
+
+Enabled by default:
+- Mouse support in all modes (click, drag, right‑click context menu).
+- System clipboard (unnamedplus) – yank/paste shares with your OS.
+- Line numbers: absolute + relative (easy jumps with e.g. 10j).
+- Sign column always visible (gutter for diagnostics, git signs).
+- Cursor line highlighting.
+- True colour support (termguicolors).
+- Scroll offset: keep 8 lines above/below cursor.
+- Fast updatetime (250ms) for quick diagnostic updates.
+- Splits open to the right and below.
+- Indentation: 2 spaces, expand tabs, smart indenting.
+- Search: case insensitive by default, smart case, incremental search, no
+  persistent highlight (press <leader>nh to clear it manually).
+- Undo history preserved across sessions (undofile).
+- Swap/backup files disabled.
+- Auto‑trim trailing whitespace on save.
+- Brief yank highlight (flash of the yanked region).
+
+================================================================================
+ 4. USER INTERFACE & THEMES
+================================================================================
+
+Installed themes (cycle with :ThemeNext):
+- TokyoNight (default variant: tokyonight-night)
+- Catppuccin
+- Gruvbox
+- Nightfox
+
+Theme switcher:
+  :ThemeNext – cycles to the next theme. It automatically detects variants,
+               so tokyonight-night correctly advances to catppuccin, etc.
+
+Statusline (lualine):
+  Shows mode, Git branch, diff stats, diagnostics count, filename (relative
+  to project), encoding, file format, file type, progress percentage, and
+  cursor location.
+
+Tabline (bufferline):
+  Tabs at the top with file icons and close buttons. Mouse clickable.
+  <S‑h> / <S‑l> move between tabs.
+
+Which‑key:
+  When you press <leader> (Space) and wait, a popup shows all available
+  keymaps, organised into groups (Code, Git, LSP, Search, Toggle, Workspace).
+
+================================================================================
+ 5. DASHBOARD (START SCREEN)
+================================================================================
+
+When you open Neovim without a file, a custom start page appears. It shows:
+- A large ASCII art header (NEVIM logo + classic camper van).
+- A live digital clock (HH:MM:SS) that updates every second.
+- Quick action buttons:
+    e – New file
+    f – Find file (Telescope)
+    r – Recent files
+    g – Live grep (search project text)
+    p – Projects list (requires project.nvim if installed)
+    s – Restore last session
+    c – Open this configuration file
+    q – Quit Neovim
+
+The dashboard is built with alpha‑nvim and runs a timer for the clock.
+
+================================================================================
+ 6. NAVIGATION & FILE MANAGEMENT
+================================================================================
+
+Neo‑tree (file explorer):
+  - <leader>ee toggles the file tree on the RIGHT side (width 35 columns).
+  - Auto‑opens when you launch nvim inside a directory.
+  - Follows the current file (highlight updates as you switch buffers).
+  - Mouse‑clickable; open files with double‑click or <CR>.
+  - Additional mappings (when focus is on the tree):
+      o / <CR> / <2‑LeftMouse> → open file (replace current window)
+      s                       → open in a vertical split (next to current file)
+      S                       → open in a horizontal split (below current file)
+
+Telescope (fuzzy finder):
+  - <leader>ff – Find files (ignore node_modules, .git/)
+  - <leader>fg – Live grep (search text in project)
+  - <leader>fB – Find open buffers
+  - <leader>fh – Help tags
+  - <leader>fc – Commands
+  - <leader>fb – File browser (create/delete/rename files within Telescope)
+
+  Telescope uses the fzf‑native extension for lightning‑fast sorting (requires
+  fzf and cmake). Inside Telescope:
+      <C‑j> / <C‑k> – move selection
+      <CR> – open selected entry
+
+Symbols outline:
+  - <leader>cs – Toggle a code map (symbols‑outline) showing functions,
+    variables, etc. for the current file.
+
+================================================================================
+ 7. LSP & LANGUAGE INTELLIGENCE
+================================================================================
+
+Mason:
+  - Manages installation of LSP servers, formatters, linters.
+  - Run :Mason to open its UI.
+  - Servers are auto‑installed and configured.
+
+Supported languages (auto‑detected):
+  Python (pyright, ruff, djls), Lua, JavaScript/TypeScript, HTML, CSS, JSON,
+  YAML, Bash, Docker, Terraform, SQL, C/C++, Rust, Go, Java, and more.
+
+Python special features:
+  - pyright automatically picks up your virtual environment (.venv/venv/poetry).
+  - When you change directory, pyright restarts to reload the correct venv.
+  - Type checking is set to "off" (pyright only provides import navigation and
+    completions; ruff handles linting).
+  - ruff LSP for fast linting (rules: E,W,F,I,DJ,UP,B,C4; ignores E501).
+  - djls only activates on Django templates (htmldjango) to avoid conflicts.
+
+LSP keymaps (available after a language server attaches):
+  gd         – go to definition
+  gD         – go to declaration
+  gr         – list references
+  gi         – go to implementation
+  K          – hover documentation
+  <leader>la – code action (e.g., auto‑import, fix)
+  <leader>lr – rename symbol
+  <leader>lf – format document
+  [d / ]d    – previous/next diagnostic
+  <leader>ld – show diagnostic in floating window
+
+Diagnostics appear as virtual text (prefix ●) and in the sign column.
+
+================================================================================
+ 8. AUTOCOMPLETION & SNIPPETS
+================================================================================
+
+Completion engine (nvim‑cmp):
+  - Sources: LSP, buffer, path, LuaSnip snippets.
+  - Priority: LSP first, then snippets, buffer, path.
+  - Trigger completion with <C‑Space> or typing characters.
+  - <Tab> / <S‑Tab> – cycle through suggestions.
+  - <CR> – accept the selected completion.
+  - <C‑e> – close the completion menu.
+  - <C‑b> / <C‑f> – scroll documentation.
+
+Snippets (LuaSnip):
+  - VSCode‑style snippets loaded automatically.
+  - Custom snippets defined in lua/custom/snippets.lua:
+      Python: "djmodel" → Django model class
+              "fapi"   → FastAPI endpoint
+
+================================================================================
+ 9. EDITING ENHANCEMENTS
+================================================================================
+
+Treesitter:
+  - Improved syntax highlighting and indentation for many languages.
+  - Auto‑installs parsers on demand.
+
+nvim‑autopairs: Auto‑close brackets, quotes, etc.
+
+Comment.nvim:
+  - gcc – toggle comment for a line (normal mode)
+  - gc  – toggle comment for a visual selection
+
+indent‑blankline: Subtle vertical guides showing indentation depth.
+
+Conform.nvim (formatting):
+  - <leader>f – format buffer (uses LSP formatter or dedicated formatter)
+  - Auto‑format on save (respects timeout and falls back to LSP).
+  - Formatters configured: stylua (Lua), ruff_format (Python), prettierd
+    (JS/TS), gofmt, rustfmt, etc.
+
+nvim‑lint (linting):
+  - Automatically lints on buffer write.
+  - Linters: ruff (Python), eslint_d (JS/TS), hadolint (Dockerfile).
+
+================================================================================
+ 10. CODE EXECUTION & TOOLS
+================================================================================
+
+Code Runner:
+  - <leader>cr or :CodeRun
+  - Supports: lua, python, javascript, typescript, c, cpp, rust, go, java, bash
+  - Output opens in a horizontal terminal split.
+  - Python: automatically uses the project’s virtual environment if present.
+  - File paths with spaces are handled correctly (shell‑escaped).
+
+Live Server (web development):
+  - <leader>ls – start live‑server on port 5500 for the current project
+    (requires npm install -g live‑server)
+  - <leader>lS – stop live‑server
+  - The terminal session is managed cleanly (no leftover zombies).
+
+REST Client (Kulala):
+  - <leader>rr – run the HTTP request under the cursor (for *.http files)
+
+Database (vim‑dadbod + UI):
+  - :DBUIToggle – open a database explorer
+  - :DB – execute SQL queries
+  - Supports many databases; configure connection strings in your project.
+
+================================================================================
+ 11. GIT & GITHUB INTEGRATION
+================================================================================
+
+Gitsigns (gutter signs):
+  - <leader>gb – toggle inline blame
+  - <leader>gd – diff current buffer
+  - <leader>gD – diff against last commit
+  - <leader>gp – preview hunk
+  - <leader>gr – reset hunk (normal/visual mode)
+  - <leader>gs – stage hunk (normal/visual mode)
+  - <leader>gu – undo stage hunk
+
+Fugitive (Git commands):
+  - <leader>gg – Git status
+  - <leader>gc – Git commit
+  - <leader>gP – Git push
+  - <leader>gl – Git pull
+
+Diffview (visual diff history):
+  - <leader>gv – Open diffview
+  - <leader>gV – Close diffview
+
+Octo (GitHub):
+  - <leader>O – Open Octo menu for issues, pull requests, reviews.
+
+================================================================================
+ 12. DEBUGGING (DAP)
+================================================================================
+
+nvim‑dap + dap‑ui:
+  - <leader>db – toggle breakpoint
+  - <leader>dc – continue / start debugging
+  - <leader>do – step over
+  - <leader>di – step into
+  - <leader>dO – step out
+  - <leader>dq – terminate debugger
+  - <leader>du – toggle DAP UI (variables, watches, call stack)
+
+Python debugging presets:
+  - Launch current file
+  - Django runserver (with --noreload)
+  - FastAPI (uvicorn)
+  - Flask
+  The Python path is resolved dynamically per project (same logic as pyright).
+
+================================================================================
+ 13. AI‑POWERED CODING (Codeium)
+================================================================================
+
+Codeium (free alternative to Copilot):
+  - After :Codeium Auth, suggestions appear as ghost text.
+  - <C‑g> – accept the full suggestion (in insert mode)
+  - <C‑;> – cycle to the next suggestion or trigger completion
+  - <C‑x> – clear the suggestion
+
+Codeium respects your .gitignore and can be disabled per project.
+
+================================================================================
+ 14. MEDIA & PREVIEW (image.nvim)
+================================================================================
+
+image.nvim:
+  - Displays images inline when your terminal supports the Kitty graphics
+    protocol.
+  - Works in Markdown, HTML, and neorg files.
+  - Images are scaled to max 100 columns wide / 12 lines high.
+  - Requires ImageMagick installed on your system.
+  - No extra keybindings – just open a file with an image link and enjoy.
+
+================================================================================
+ 15. PROJECT‑WIDE SEARCH & REPLACE (Spectre)
+================================================================================
+
+nvim‑spectre:
+  - <leader>sr – open Spectre panel.
+  - Type your search pattern and replacement string.
+  - You see a live preview of all occurrences across the project.
+  - Apply the replacement interactively.
+  - Supports regex, case‑sensitive/insensitive, and whole‑word options.
+
+================================================================================
+ 16. TERMINAL INTEGRATION
+================================================================================
+
+Toggleterm:
+  - <C‑\> – toggle a horizontal terminal (default shell)
+  - <leader>tf – open a floating terminal running Fish
+  - <leader>tb – open a floating terminal running Bash
+  - The terminal starts in insert mode, can be closed with exit or <C‑\>.
+
+These keymaps let you quickly run shell commands without leaving your layout.
+
+================================================================================
+ 17. KEYBINDINGS QUICK REFERENCE
+================================================================================
+
+Legend: <leader> = Space, <C‑x> = Ctrl+x, <S‑x> = Shift+x
+
+GENERAL
+  <leader>w        Save file
+  <leader>q        Quit window
+  <leader>Q        Quit all (force)
+  <leader>nh       Clear search highlight
+
+WINDOW MANAGEMENT
+  <C‑h/j/k/l>     Move to left/down/up/right window
+  <C‑Up>          Increase height
+  <C‑Down>        Decrease height
+  <C‑Left>        Decrease width
+  <C‑Right>       Increase width
+
+TABS
+  <leader>tn       New tab
+  <leader>tc       Close tab
+  <S‑l>            Next tab
+  <S‑h>            Previous tab
+
+VISUAL MODE
+  J / K            Move selected lines down/up
+  < / >            Indent/unindent (keeps selection)
+
+NAVIGATION
+  <leader>ee       Toggle file tree (right side)
+  <leader>ff       Find files
+  <leader>fg       Live grep
+  <leader>fB       Find buffers
+  <leader>fh       Help tags
+  <leader>fc       Commands
+  <leader>fb       File browser (Telescope)
+  <leader>cs       Symbols outline
+
+GIT
+  <leader>gg       Git status (fugitive)
+  <leader>gc       Git commit
+  <leader>gP       Git push
+  <leader>gl       Git pull
+  <leader>gb       Toggle git blame
+  <leader>gd       Diff this
+  <leader>gD       Diff against last commit
+  <leader>gp       Preview hunk
+  <leader>gr       Reset hunk
+  <leader>gs       Stage hunk
+  <leader>gu       Undo stage hunk
+  <leader>gv       Open diffview
+  <leader>gV       Close diffview
+  <leader>O        Octo (GitHub)
+
+LSP & CODE
+  gd               Go to definition
+  gD               Go to declaration
+  gr               References
+  gi               Implementation
+  K                Hover
+  <leader>la       Code action
+  <leader>lr       Rename
+  <leader>lf       Format
+  [d / ]d          Next/prev diagnostic
+  <leader>ld       Diagnostic float
+
+DEBUGGING
+  <leader>db       Toggle breakpoint
+  <leader>dc       Continue / start
+  <leader>do       Step over
+  <leader>di       Step into
+  <leader>dO       Step out
+  <leader>dq       Stop
+  <leader>du       Toggle DAP UI
+
+TOOLS
+  <leader>cr       Run current file
+  <leader>ls       Start live server
+  <leader>lS       Stop live server
+  <leader>rr       Run REST request (Kulala)
+  <leader>sr       Open search & replace (Spectre)
+
+TERMINAL
+  <C‑\>           Toggle horizontal terminal
+  <leader>tf       Floating Fish terminal
+  <leader>tb       Floating Bash terminal
+
+AI (Codeium – insert mode)
+  <C‑g>            Accept suggestion
+  <C‑;>            Cycle / complete
+  <C‑x>            Clear suggestion
+
+NEO‑TREE (when focus on tree)
+  o / <CR>         Open file (replace window)
+  s                Open in vertical split
+  S                Open in horizontal split
+
+================================================================================
+ 18. CUSTOM COMMANDS
+================================================================================
+
+  :ThemeNext        Cycle to the next theme
+  :CodeRun          Run current file
+  :LiveServerStart  Start live server
+  :LiveServerStop   Stop live server
+  :Lazy             Open lazy.nvim dashboard
+  :Mason            Open Mason LSP installer
+  :Octo             Open GitHub panel
+  :TSUpdate         Update treesitter parsers
+  :Codeium Auth     Authenticate Codeium
+
+================================================================================
+ 19. TROUBLESHOOTING & TIPS
+================================================================================
+
+- If an LSP server doesn’t attach, check :Mason to ensure it’s installed.
+- For Python, verify your virtual environment exists; pyright automatically
+  detects .venv, venv, .env, and poetry. Use :LspInfo to confirm.
+- If the dashboard clock flickers or doesn’t update, try :AlphaRedraw manually.
+- image.nvim won’t work in standard terminals; use Kitty, WezTerm, or Konsole.
+- When opening a file in a Neo‑tree split, the tree stays open. To close it,
+  press q or <leader>ee again.
+- To customise the configuration, edit the relevant file in lua/plugins/.
+  Changes take effect after restarting Neovim or running :Lazy reload <plugin>.
+
+================================================================================
+                     ENJOY YOUR NEW NEVIM IDE!
+================================================================================
